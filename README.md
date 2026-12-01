@@ -15,7 +15,7 @@ This project trains and evaluates DDPM variants on CIFAR-10. It measures the tra
 | Combined(1+2+3) | cosine + IP | ancestral | tuned λ |
 | Combined(DDIM) | cosine + IP | DDIM η=0 | tuned λ |
 
-The three pair rows need no extra training, because each one reuses a checkpoint from the table and only changes the inference setting. They are evaluated only at NFE 100, 50, and 20, where exposure bias is largest, to keep evaluation time down. `fid_vs_nfe_ablation.png` compares each method alone, the pairs, and all three together.
+The three pair rows need no extra training, because each one reuses a checkpoint from the table and only changes the inference setting. They are evaluated only at NFE 100, 50, and 20, where exposure bias is largest, to keep evaluation time down. [`fid_vs_nfe_ablation.png`](results/fid_vs_nfe_ablation.png) compares each method alone, the pairs, and all three together.
 
 ## Setup
 ```bash
@@ -101,6 +101,14 @@ All four models were trained for 90k steps (batch 128, EMA weights used for samp
 
 "–" means the cell was not planned: DDIM rows only cover NFE ≤ 100, and the pair rows only cover NFE 100/50/20.
 
+![FID vs NFE for the main rows](results/fid_vs_nfe.png)
+
+![Ablation: each method alone, the pairs, and all three](results/fid_vs_nfe_ablation.png)
+
+![Fixed-noise samples: Baseline DDPM/DDIM, Cosine, EpsScale and Combined at NFE 1000, 100 and 20](results/samples_compare.png)
+
+*Top-left 4x4 of each fixed-noise grid. Every cell uses the same x_T and step noise. Cosine and Combined are different trained models, so their images differ in content from Baseline. Baseline(DDIM) has no NFE 1000 cell because DDIM was evaluated only at NFE ≤ 100. Full 8x8 grids for every row and NFE: [`results/grids_montage.png`](results/grids_montage.png).*
+
 **Inception Score.** Combined(1+2+3) gets 8.45 / 8.40 / 8.25 / 8.05 / 8.25, against 7.99 / 7.93 / 7.85 / 7.72 / 7.22 for Baseline(DDPM).
 
 **Speed.** The methods add no inference cost: sec/batch at a given NFE is the same for every row (about 51 s at NFE 1000, 5.1 s at NFE 100 and 1.25 s at NFE 20 for a batch of 128). Attempt2's 62 s at NFE 1000 is a GPU slowdown during that run, not a property of IP.
@@ -122,6 +130,8 @@ Combined(DDIM) picks λ < 1 at every NFE.
    - At NFE 100 the chain leaves the floor only near t ≈ 0.
    - At NFE 20 the chain leaves the floor from t ≈ 450. The final samples are under-dispersed (variance −0.09, ‖x‖ gap −0.095) and FID nearly triples (10.9 → 31.0).
    - Per the oracle check above, part of this gap is discretization error that exists even with a perfect ε, so it is not all exposure bias.
+
+   ![Baseline DDPM: q(x_t) vs p_θ(x_t) at NFE 1000, 100 and 20](results/distribution_mismatch.png)
 2. **ε-scaling is the strongest single fix at low NFE.** It needs no retraining. It cuts FID at NFE 20 from 31.0 to 12.0, and FID becomes almost flat in NFE. At NFE 1000 it barely helps (10.9 → 10.6), which is consistent with there being little bias left to correct there.
 3. **The cosine schedule is the strongest single fix at high NFE.** It improves the model itself (NFE 1000: 10.9 → 7.9) and also helps at low NFE (31.0 → 21.1 at NFE 20).
 4. **Input Perturbation alone helps only modestly** (31.0 → 27.6 at NFE 20, 10.9 → 10.4 at NFE 1000) with γ = 0.1 and this training budget.
@@ -134,11 +144,25 @@ Combined(DDIM) picks λ < 1 at every NFE.
 ### Caveats
 - **Pixel-space mismatch metrics and FID disagree for some rows.** At NFE 20, Combined(DDPM) still ends under-dispersed (variance −0.089, final MMD² 0.018, about the same as Baseline) even though its FID is 3× better.
   - ε-scaling mostly inflates variance mid-chain (peak +0.065 for Combined, +0.09 for Attempt3) rather than fixing the final variance.
-  - So ε-scaling improves perceptual statistics without closing the pixel-space gap. Read the mismatch figures (`mismatch_comparison_nfe*.png`) as diagnostics, not as a quality score.
-- **Cosine-schedule rows that use ε-scaling or DDIM overshoot variance at the first reverse steps** (`mismatch_comparison_nfe100.png`, `mismatch_comparison_nfe20.png`). Combined(DDIM) stays about +0.09 to +0.10 above q all the way to t = 0.
+  - So ε-scaling improves perceptual statistics without closing the pixel-space gap. Read the mismatch figures as diagnostics, not as a quality score.
+
+  ![q(x_t) vs p_θ(x_t) for every method at NFE 20](results/mismatch_comparison_nfe20.png)
+- **Cosine-schedule rows that use ε-scaling or DDIM overshoot variance at the first reverse steps** ([NFE 100](results/mismatch_comparison_nfe100.png), NFE 20 above). Combined(DDIM) stays about +0.09 to +0.10 above q all the way to t = 0.
   - A likely cause, not verified, is that ᾱ_T is very small under the cosine schedule. Small ε errors are then strongly amplified in x̂₀ and saturated by the [−1, 1] clip.
 - **The λ sweeps are noisy.** They use 1k–2k-sample FIDs, whose absolute values (about 25–35) are not comparable to the 10k-sample table. At NFE 1000/500 the whole sweep spans less than 0.5 FID, so λ is effectively 1 there.
 - **Absolute FIDs are high because of the training budget.** Every model was trained for 90k steps against the paper's 800k (about one day for all four models), and FID uses 10k samples. Only the relative differences within this table are meaningful.
 
 ### Figures
-`fid_vs_nfe.png`, `fid_vs_nfe_ablation.png`, `distribution_mismatch.png`, `mismatch_comparison_nfe{1000,100,20}.png`, `grids_montage.png` (fixed-noise 8x8 samples, method × NFE), `grids/<row>_nfe<k>.png`.
+All figures are in `results/`. Regenerate them with `python make_report.py`.
+
+| File | Content |
+|---|---|
+| [`fid_vs_nfe.png`](results/fid_vs_nfe.png) | FID vs NFE for the 7 main rows |
+| [`fid_vs_nfe_ablation.png`](results/fid_vs_nfe_ablation.png) | Each method alone, the pairs, and all three |
+| [`distribution_mismatch.png`](results/distribution_mismatch.png) | Baseline DDPM mismatch at NFE 1000/100/20 |
+| [`mismatch_comparison_nfe1000.png`](results/mismatch_comparison_nfe1000.png) | Mismatch per method at NFE 1000 |
+| [`mismatch_comparison_nfe100.png`](results/mismatch_comparison_nfe100.png) | Mismatch per method at NFE 100 |
+| [`mismatch_comparison_nfe20.png`](results/mismatch_comparison_nfe20.png) | Mismatch per method at NFE 20 |
+| [`samples_compare.png`](results/samples_compare.png) | Fixed-noise samples, 5 methods × 3 NFEs (4x4 crop) |
+| [`grids_montage.png`](results/grids_montage.png) | Full fixed-noise 8x8 grids, every row × NFE |
+| `grids/<row>_nfe<k>.png` | The individual 8x8 grids |

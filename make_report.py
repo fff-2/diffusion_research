@@ -41,7 +41,7 @@ METRIC_LABELS = {
 
 plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
                      "grid.color": "#e6e6e6", "grid.linewidth": 0.6, "axes.edgecolor": "#888888",
-                     "font.size": 9, "axes.titlesize": 10, "lines.linewidth": 2})
+                     "font.size": 9.5, "axes.titlesize": 10.5, "lines.linewidth": 2})
 
 
 def build_tables(res):
@@ -136,7 +136,7 @@ def plot_mismatch(res):
     # (1) Baseline DDPM across NFE  -> distribution_mismatch.png
     base = sorted([k for k in mm if k[0] == "baseline_ddpm"], key=lambda k: -k[1])
     if base:
-        fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+        fig, axes = plt.subplots(2, 3, figsize=(11, 6.8))
         for ax, metric in zip(axes.flat, metrics):
             for i, key in enumerate(base):
                 _panel(ax, mm[key], metric, SEQ_BLUES[min(i, 4)], f"NFE {key[1]}", floor=(i == 0))
@@ -148,11 +148,11 @@ def plot_mismatch(res):
                 ax.set_yscale("log")
             if metric in ("var_diff", "norm_diff"):
                 ax.axhline(0, color="#555555", lw=0.8)
-        axes.flat[0].legend(fontsize=7, frameon=False)
+        axes.flat[0].legend(fontsize=9, frameon=False)
         axes.flat[-1].axis("off")
         axes.flat[-1].text(0, 0.5, "q(x_t): real x0 + fresh noise\np_θ(x_t): reverse-chain states at visited t\n"
                            "dot at t=0: final sample vs data\nfloor: two independent q draws",
-                           fontsize=9, va="center", color="#333333")
+                           fontsize=10, va="center", color="#333333")
         fig.suptitle("Exposure bias of Baseline DDPM: q(x_t) vs p_θ(x_t)")
         fig.tight_layout(); fig.savefig(os.path.join(res, "distribution_mismatch.png"), dpi=150); plt.close(fig)
     # (2) Method comparison at each NFE
@@ -162,7 +162,7 @@ def plot_mismatch(res):
         keys = [(n, nfe) for n in rows if (n, nfe) in mm]
         if not keys:
             continue
-        fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+        fig, axes = plt.subplots(2, 3, figsize=(11, 6.8))
         for ax, metric in zip(axes.flat, metrics):
             for name, row in rows.items():
                 if (name, nfe) in mm:
@@ -174,7 +174,8 @@ def plot_mismatch(res):
                 ax.set_yscale("log")
             if metric in ("var_diff", "norm_diff"):
                 ax.axhline(0, color="#555555", lw=0.8)
-        axes.flat[0].legend(fontsize=7, frameon=False)
+        h, l = axes.flat[0].get_legend_handles_labels()
+        fig.legend(h, l, loc="lower center", ncol=4, fontsize=9.5, frameon=False)
         # bar of final-sample MMD per method
         ax = axes.flat[-1]
         names = [n for n, _ in keys]
@@ -183,7 +184,7 @@ def plot_mismatch(res):
         ax.barh([rows[n]["label"] for n in names], vals, color=cols, height=0.6)
         ax.set_title("Final-sample MMD² vs data"); ax.invert_yaxis(); ax.grid(axis="y", visible=False)
         fig.suptitle(f"q(x_t) vs p_θ(x_t) by method, NFE={nfe}")
-        fig.tight_layout(); fig.savefig(os.path.join(res, f"mismatch_comparison_nfe{nfe}.png"), dpi=150)
+        fig.tight_layout(rect=(0, 0.08, 1, 1)); fig.savefig(os.path.join(res, f"mismatch_comparison_nfe{nfe}.png"), dpi=150)
         plt.close(fig)
 
 
@@ -209,6 +210,34 @@ def grid_montage(res):
     fig.tight_layout(rect=(0.08, 0, 1, 0.97)); fig.savefig(os.path.join(res, "grids_montage.png"), dpi=130); plt.close(fig)
 
 
+def sample_compare(res, names=("baseline_ddpm", "baseline_ddim", "attempt1_cosine", "attempt3_es", "combined_ddpm"),
+                   nfes=(1000, 100, 20), n=4, pad=2, px=32):
+    """Top-left n x n crop of each fixed-noise grid: same x_T for every cell, so columns compare methods
+    and rows compare NFE on identical noise."""
+    rows = load_rows()
+    names = [m for m in names if m in rows]
+    fig, axes = plt.subplots(len(nfes), len(names), figsize=(2.05 * len(names) + 0.6, 2.15 * len(nfes) + 0.5),
+                             squeeze=False)
+    crop = pad + n * (px + pad)
+    for i, k in enumerate(nfes):
+        for j, name in enumerate(names):
+            ax = axes[i, j]; ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
+            for sp in ax.spines.values():
+                sp.set_visible(False)
+            p = os.path.join(res, "grids", f"{name}_nfe{k}.png")
+            if os.path.exists(p):
+                ax.imshow(np.asarray(Image.open(p).convert("RGB"))[:crop, :crop], interpolation="nearest")
+            else:
+                ax.text(0.5, 0.5, "not evaluated", ha="center", va="center", fontsize=9, color="#999999",
+                        transform=ax.transAxes)
+            if i == 0:
+                ax.set_title(rows[name]["label"], fontsize=10)
+            if j == 0:
+                ax.set_ylabel(f"NFE {k}", fontsize=11)
+    fig.suptitle("Fixed-noise samples (same x_T and step noise in every cell)", fontsize=11)
+    fig.tight_layout(); fig.savefig(os.path.join(res, "samples_compare.png"), dpi=130); plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--results", default=RESULTS)
@@ -219,6 +248,7 @@ def main():
         plot_fid(long, a.results, ABLATION_ROWS, "fid_vs_nfe_ablation.png", "Ablation: single / pairs / all three")
     plot_mismatch(a.results)
     grid_montage(a.results)
+    sample_compare(a.results)
 
 
 if __name__ == "__main__":
