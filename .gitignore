@@ -1,0 +1,12 @@
+# data / weights (too large for GitHub)
+data/
+checkpoints/
+checkpoints_dryrun/
+*.pt
+# run artifacts
+results/samples/
+results_dryrun/
+*.log
+__pycache__/
+*.pyc
+.vscode/

@@ -1,0 +1,15 @@
+# Rows of results/summary_metrics.csv.
+#   ckpt_run : which trained model (checkpoints/<run>/last.pt)
+#   sampler  : ddpm (stochastic ancestral, respaced) | ddim (eta=0)
+#   eps_scale: none | tuned  (tuned -> results/eps_scale_choices.json key "<row>@<nfe>")
+rows:
+  baseline_ddpm:   {label: "Baseline(DDPM)",      ckpt_run: baseline, sampler: ddpm, eps_scale: none,  nfes: [1000, 500, 100, 50, 20]}
+  baseline_ddim:   {label: "Baseline(DDIM)",      ckpt_run: baseline, sampler: ddim, eps_scale: none,  nfes: [100, 50, 20]}
+  attempt1_cosine: {label: "Attempt1(Cosine)",    ckpt_run: cosine,   sampler: ddpm, eps_scale: none,  nfes: [1000, 500, 100, 50, 20]}
+  attempt2_ip:     {label: "Attempt2(IP)",        ckpt_run: ip,       sampler: ddpm, eps_scale: none,  nfes: [1000, 500, 100, 50, 20]}
+  attempt3_es:     {label: "Attempt3(EpsScale)",  ckpt_run: baseline, sampler: ddpm, eps_scale: tuned, nfes: [1000, 500, 100, 50, 20]}
+  pair12_cos_ip:   {label: "Pair(1+2) Cos+IP",    ckpt_run: combined, sampler: ddpm, eps_scale: none,  nfes: [100, 50, 20]}
+  pair13_cos_es:   {label: "Pair(1+3) Cos+ES",    ckpt_run: cosine,   sampler: ddpm, eps_scale: tuned, nfes: [100, 50, 20]}
+  pair23_ip_es:    {label: "Pair(2+3) IP+ES",     ckpt_run: ip,       sampler: ddpm, eps_scale: tuned, nfes: [100, 50, 20]}
+  combined_ddpm:   {label: "Combined(1+2+3)",     ckpt_run: combined, sampler: ddpm, eps_scale: tuned, nfes: [1000, 500, 100, 50, 20]}
+  combined_ddim:   {label: "Combined(DDIM)",      ckpt_run: combined, sampler: ddim, eps_scale: tuned, nfes: [100, 50, 20]}

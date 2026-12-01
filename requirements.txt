@@ -1,0 +1,11 @@
+# Install torch first (CUDA 12.8 wheels required for RTX 50xx / sm_120):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchvision>=0.22
+torch-fidelity>=0.3.0
+pyyaml
+numpy
+scipy
+matplotlib
+pandas
+tqdm

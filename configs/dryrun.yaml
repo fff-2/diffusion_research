@@ -1,0 +1,10 @@
+# 1-epoch dry run of the whole pipeline (390 steps @ bs128).
+inherit: baseline.yaml
+run_name: dryrun
+train:
+  total_steps: 390
+  warmup_steps: 100
+  log_every: 50
+  ckpt_every: 390
+  sample_every: 390
+  ckpt_dir: ./checkpoints_dryrun

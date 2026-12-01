@@ -1,0 +1,40 @@
+# Shared defaults. Run configs set `inherit: base.yaml` and override keys.
+seed: 42
+run_name: base
+data:
+  root: ./data
+model:
+  ch: 128
+  ch_mult: [1, 2, 2, 2]
+  num_res_blocks: 2
+  attn_resolutions: [16]
+  dropout: 0.1
+diffusion:
+  T: 1000
+  schedule: linear          # linear | cosine
+  beta_start: 1.0e-4
+  beta_end: 0.02
+  cosine_s: 0.008
+  max_beta: 0.999           # clipping for cosine schedule
+  ip_gamma: 0.0             # Input Perturbation strength (0 = off)
+train:
+  total_steps: 90000        # from benchmark.py: 4.63 it/s x 5.5h (same for all 4 models)
+  batch_size: 128
+  grad_accum: 1             # effective batch = batch_size * grad_accum
+  lr: 2.0e-4
+  warmup_steps: 5000
+  grad_clip: 1.0
+  ema_decay: 0.9999
+  ema_warmup: true          # decay_n = min(decay, (1+n)/(10+n))
+  hflip: true
+  compile: true
+  amp_dtype: bfloat16
+  log_every: 100
+  ckpt_every: 5000
+  sample_every: 10000
+  ckpt_dir: ./checkpoints
+sample:
+  batch_size: 128           # fixed sampling batch (fastest in benchmark: 2500 img/s) (also the "batch" of sec/batch)
+  var_type: posterior       # posterior (beta_tilde) | beta  -- same for all DDPM rows
+  clip_x0: true
+  compile: true
