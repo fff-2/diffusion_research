@@ -24,7 +24,7 @@ def warmup(model, bs):
 
 
 def generate(diff, model, n, nfe, sampler, eps_scale, bs, out_dir=None, var_type="posterior", clip_x0=True,
-             seed=42, progress=True):
+             seed=42, progress=True, eta=0.0):
     """Generate n samples (uint8, CPU). Shards cached in out_dir. Returns (samples, sec_per_batch list)."""
     n_shards = (n + bs - 1) // bs
     outs, times = [], []
@@ -36,7 +36,7 @@ def generate(diff, model, n, nfe, sampler, eps_scale, bs, out_dir=None, var_type
             continue
         xT, g = shard_noise(s, bs, seed)
         with CudaTimer() as tm:
-            x = sample(diff, model, xT, nfe, sampler, eps_scale, g, var_type=var_type, clip_x0=clip_x0)
+            x = sample(diff, model, xT, nfe, sampler, eps_scale, g, var_type=var_type, clip_x0=clip_x0, eta=eta)
         times.append(tm.elapsed)
         u8 = to_uint8(x).cpu()
         if path:

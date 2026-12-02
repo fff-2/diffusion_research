@@ -238,6 +238,58 @@ def sample_compare(res, names=("baseline_ddpm", "baseline_ddim", "attempt1_cosin
     fig.tight_layout(); fig.savefig(os.path.join(res, "samples_compare.png"), dpi=130); plt.close(fig)
 
 
+def plot_followup(res):
+    """Follow-up (baseline model): reverse-variance sweep, DDIM eta sweep, and lambda sensitivity at NFE 20."""
+    path = os.path.join(res, "followup", "results.json")
+    if not os.path.exists(path):
+        return
+    r = json.load(open(path))
+    shades = ["#0b3d7a", "#3f86d8", "#9cc3f0"]  # ordered setting: small -> large (dark -> light)
+    nfes = [20, 50, 100]
+    fig, axs = plt.subplots(1, 3, figsize=(12, 4.6))
+    panels = [
+        (axs[0], "A", "ddpm", [("posterior", 0.0, "β̃ (default)"), ("interp:0.5", 0.0, "midpoint"), ("beta", 0.0, "β")],
+         "① DDPM reverse variance"),
+        (axs[1], "B", "ddim", [("posterior", 0.0, "η = 0 (DDIM)"), ("posterior", 0.5, "η = 0.5"),
+                                ("posterior", 1.0, "η = 1 (= DDPM β̃)")], "② DDIM stochasticity η"),
+    ]
+    for ax, exp, smp, sets, title in panels:
+        for (var, eta, lab), c in zip(sets, shades):
+            ks = [f"{exp}|{smp}|{var}|eta{eta}|nfe{n}" for n in nfes]
+            if not all(k in r and "es" in r[k] for k in ks):
+                continue
+            ax.plot(nfes, [r[k]["no_es"]["fid"] for k in ks], "-o", color=c, ms=5, label=f"{lab}")
+            ax.plot(nfes, [r[k]["es"]["fid"] for k in ks], "--s", color=c, ms=4.5, label=f"{lab} + ES (λ*)")
+        ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xticks(nfes); ax.set_xticklabels(nfes)
+        lo, hi = ax.get_ylim()
+        yt = [v for v in (10, 12, 15, 20, 30, 50, 100, 200) if lo <= v <= hi]
+        ax.set_yticks(yt); ax.set_yticklabels([f"{v:g}" for v in yt])
+        ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.set_xlabel("NFE"); ax.set_ylabel("FID (10k, lower is better)"); ax.set_title(title)
+        ax.legend(fontsize=7.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
+    ax = axs[2]
+    for eta, c in zip((0.0, 0.5, 1.0), shades):
+        k = f"B|ddim|posterior|eta{eta}|nfe20"
+        if k not in r:
+            continue
+        sw = [s for s in r[k]["sweep"] if s["b"] <= 1.06]
+        ax.plot([s["b"] for s in sw], [s["fid"] for s in sw], "-o", color=c, ms=4, label=f"η = {eta:g}")
+        b = min(sw, key=lambda s: s["fid"])
+        ax.plot([b["b"]], [b["fid"]], "*", color=c, ms=12, mec="white", mew=0.8)
+    ax.axvline(1.0, color="#888888", lw=0.8, ls=":")
+    ax.set_yscale("log")
+    yt = [20, 30, 50, 80, 120]
+    ax.set_yticks(yt); ax.set_yticklabels([f"{v:g}" for v in yt])
+    ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    ax.set_xlabel("λ  (ε̂ ← ε̂ / λ)"); ax.set_ylabel("FID (2k sweep set)")
+    ax.set_title("λ sensitivity at NFE 20 (★ = λ*)")
+    ax.legend(fontsize=7.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3)
+    fig.suptitle("Follow-up on the Baseline model: solid = no ES, dashed = ES with tuned λ*", fontsize=10.5)
+    fig.tight_layout(); fig.savefig(os.path.join(res, "followup.png"), dpi=140); plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--results", default=RESULTS)
@@ -249,6 +301,7 @@ def main():
     plot_mismatch(a.results)
     grid_montage(a.results)
     sample_compare(a.results)
+    plot_followup(a.results)
 
 
 if __name__ == "__main__":

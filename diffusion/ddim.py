@@ -24,9 +24,9 @@ def ddim_sample(diff: GaussianDiffusion, model, x_T, nfe, eps_scale=None, eta=0.
 
 
 def sample(diff, model, x_T, nfe, sampler="ddpm", eps_scale=None, generator=None, callback=None,
-           var_type="posterior", clip_x0=True, chunk=None):
+           var_type="posterior", clip_x0=True, chunk=None, eta=0.0):
     if sampler == "ddpm":
         return diff.ddpm_sample(model, x_T, nfe, eps_scale, var_type, clip_x0, generator, callback, chunk=chunk)
     if sampler == "ddim":
-        return ddim_sample(diff, model, x_T, nfe, eps_scale, 0.0, clip_x0, generator, callback, chunk=chunk)
+        return ddim_sample(diff, model, x_T, nfe, eps_scale, eta, clip_x0, generator, callback, chunk=chunk)
     raise ValueError(sampler)

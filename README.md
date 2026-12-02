@@ -29,10 +29,11 @@ pip install -r requirements.txt
 models/unet.py          DDPM U-Net (ch128, mult 1-2-2-2, attn@16, dropout .1, 35.7M params)
 diffusion/schedules.py  linear / cosine betas, evenly spaced timestep subset, beta respacing
 diffusion/ddpm.py       q_sample, (IP-)loss, respaced ancestral sampler, ε-scaling hook
-diffusion/ddim.py       DDIM (η=0) sampler, shared sample() dispatcher
+diffusion/ddim.py       DDIM sampler (η configurable, default 0), shared sample() dispatcher
 train.py                bf16 autocast + torch.compile, EMA 0.9999 (with warmup), resumable
 evaluate.py             FID/IS (torch-fidelity, cifar10-train stats), sec/batch, fixed-noise grids
 tune_eps_scale.py       per-(row, NFE) λ sweep on a small FID set
+followup.py             follow-up experiments: DDPM reverse variance, DDIM η (baseline model)
 analyze_mismatch.py     q(x_t) vs p_θ(x_t) metrics per visited timestep
 make_report.py          summary_metrics.csv and all figures
 benchmark.py            throughput, used to choose total_steps
@@ -52,6 +53,7 @@ python train.py --config configs/combined.yaml --set train.total_steps=N
 python tune_eps_scale.py --rows attempt3_es combined_ddpm combined_ddim --n 2000
 python evaluate.py --rows all --fid-samples 10000          # quick: --fid-samples 1000 --nfe 20 50
 python analyze_mismatch.py --rows all --nfe 1000 100 20
+python followup.py                                         # follow-up: reverse variance, DDIM eta (NFE 20/50/100)
 python make_report.py
 ```
 
@@ -139,7 +141,38 @@ Combined(DDIM) picks λ < 1 at every NFE.
    - Pair(1+3) and Combined(1+2+3) are within about 0.4 FID of each other at NFE 100/50/20, which is inside the run-to-run noise of a 10k-sample FID.
    - Combined is clearly best at NFE 1000 and 500.
    - Pair(2+3) is close to ε-scaling alone.
-6. **DDIM.** For the baseline model, DDIM beats ancestral DDPM at low NFE (NFE 20: 16.9 vs 31.0). It is beaten by every ε-scaled DDPM row, though. ε-scaling does not transfer to DDIM: the sweep picks λ = 0.995, and Combined(DDIM) at NFE 20 (17.9) is far worse than Combined(DDPM) (10.0).
+6. **DDIM.** For the baseline model, DDIM beats ancestral DDPM at low NFE (NFE 20: 16.9 vs 31.0). In the main table it is beaten by every ε-scaled DDPM row. On the cosine-schedule Combined model, ε-scaling fails with DDIM: the sweep picks λ = 0.995, and Combined(DDIM) at NFE 20 (17.9) is far worse than Combined(DDPM) (10.0). We first read this as "ε-scaling does not transfer to DDIM". The follow-up below shows that this was wrong: on the baseline (linear-schedule) model, ε-scaling works with DDIM and gives the best baseline-model result. The failure is specific to the cosine model.
+
+### Follow-up experiments (inference only, Baseline model)
+Two questions raised by the results above, each tested without retraining (`python followup.py`; results in `results/followup/results.json`). For each setting and NFE, λ is swept on 2k samples (seed 7), then FID is measured on 10k samples (seed 42) at λ = 1 and at the chosen λ*. "Var ratio" is the mean per-pixel variance of the generated samples divided by that of CIFAR-10 train.
+
+![Follow-up: DDPM reverse variance, DDIM eta, and lambda sensitivity](results/followup.png)
+
+**① Is low-NFE degradation caused by too little sampler variance?** The oracle check and the mismatch plots show that samples are under-dispersed at low NFE (var ratio 0.65 at NFE 20). If that were the cause, using a larger reverse variance (β instead of β̃) should help.
+
+| DDPM reverse variance | NFE 20: no ES → ES (λ*) | NFE 50 | NFE 100 | Var ratio, NFE 20 (no ES) |
+|---|---|---|---|---|
+| β̃ (default) | 31.0 → **12.0** (1.05) | 21.4 → **12.2** (1.05) | 17.0 → **12.3** (1.03) | 0.65 |
+| midpoint (log-interp.) | 63.8 → 63.7 (1.01) | 26.6 → 26.6 (1.00) | 12.9 → 12.5 (0.99) | 0.75 |
+| β | 197.6 → 196.2 (1.02) | 91.8 → 91.4 (1.01) | 49.3 → 49.2 (1.01) | 1.02 |
+
+- **At low NFE the hypothesis is rejected.** At NFE 20, β brings the variance ratio to 1.02 but FID collapses to 198. Matching pixel variance by injecting more noise adds unstructured high-frequency noise that the few remaining steps cannot remove. Under-dispersion is a symptom, not the cause.
+- **At NFE 100 it partly holds.** The midpoint variance alone takes FID from 17.0 to 12.9, about as good as ε-scaling (12.3). With enough steps, extra variance and ε-scaling fix the same problem in different ways.
+- **ε-scaling only helps with the low-noise β̃ sampler.** With the larger variances λ* ≈ 1 and ES changes nothing. ε-scaling and the sampler variance interact; they are not independent knobs.
+- ε-scaling reaches a similar variance ratio (0.74 at NFE 20) as the midpoint variance (0.75) but with 5× lower FID. It works by shrinking the over-large ε̂ and so correcting the mean path (x̂₀), not by restoring variance.
+
+**② Does ε-scaling need sampler stochasticity?** Our first conclusion (Finding 6) was that ES does not work with deterministic DDIM. DDIM with η interpolates between DDIM (η = 0) and the ancestral β̃ sampler (η = 1).
+
+| DDIM η | NFE 20: no ES → ES (λ*) | NFE 50 | NFE 100 |
+|---|---|---|---|
+| 0 (DDIM) | 16.8 → **10.9** (1.005) | 13.9 → 11.2 (1.005) | 12.6 → 11.5 (1.005) |
+| 0.5 | 19.2 → 11.1 (1.01) | 15.2 → **11.1** (1.01) | 13.2 → **10.9** (1.01) |
+| 1 (= DDPM β̃) | 31.0 → 12.0 (1.05) | 21.4 → 12.2 (1.05) | 17.0 → 12.3 (1.03) |
+
+- **ε-scaling works for every η and NFE.** After ES, all settings land at FID 10.9–12.3. DDIM η = 0.5 with ES (10.9) is the best result for the baseline model. The earlier "ES fails on DDIM" holds only for the cosine Combined model, likely tied to its tiny ᾱ_T (see Caveats).
+- **λ* is set by the amount of injected noise, not by NFE.** λ* ≈ 1.005 at η = 0, 1.01 at η = 0.5 and 1.03–1.05 at η = 1, almost the same at every NFE. The more noise the sampler adds, the more ε̂ has to be shrunk.
+- **Deterministic sampling is far more sensitive to λ** (right panel). At η = 0, moving λ by 0.005 from the optimum costs several FID points and λ = 1.05 gives FID 122 on the sweep set; at η = 1 the curve is broad. Without step noise, the ε error accumulates unchanged across steps.
+- Sanity checks: η = 1 reproduces Baseline(DDPM) exactly (FID 31.03, 21.42, 17.03), and η = 0 reproduces Baseline(DDIM) (16.84, 13.92, 12.58).
 
 ### Caveats
 - **Pixel-space mismatch metrics and FID disagree for some rows.** At NFE 20, Combined(DDPM) still ends under-dispersed (variance −0.089, final MMD² 0.018, about the same as Baseline) even though its FID is 3× better.
@@ -163,6 +196,7 @@ All figures are in `results/`. Regenerate them with `python make_report.py`.
 | [`mismatch_comparison_nfe1000.png`](results/mismatch_comparison_nfe1000.png) | Mismatch per method at NFE 1000 |
 | [`mismatch_comparison_nfe100.png`](results/mismatch_comparison_nfe100.png) | Mismatch per method at NFE 100 |
 | [`mismatch_comparison_nfe20.png`](results/mismatch_comparison_nfe20.png) | Mismatch per method at NFE 20 |
+| [`followup.png`](results/followup.png) | Follow-up: DDPM reverse variance, DDIM η, λ sensitivity |
 | [`samples_compare.png`](results/samples_compare.png) | Fixed-noise samples, 5 methods × 3 NFEs (4x4 crop) |
 | [`grids_montage.png`](results/grids_montage.png) | Full fixed-noise 8x8 grids, every row × NFE |
 | `grids/<row>_nfe<k>.png` | The individual 8x8 grids |

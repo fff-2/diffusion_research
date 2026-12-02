@@ -108,7 +108,15 @@ class GaussianDiffusion:
         x = x_T.float()
         if callback:
             callback(int(R["S"][-1]), x)
-        logvar = R["post_logvar"] if var_type == "posterior" else R["beta_logvar"]
+        if var_type == "posterior":
+            logvar = R["post_logvar"]
+        elif var_type == "beta":
+            logvar = R["beta_logvar"]
+        elif var_type.startswith("interp:"):  # iDDPM-style log-space interpolation, v=0 -> beta_tilde, v=1 -> beta
+            v = float(var_type.split(":")[1])
+            logvar = v * R["beta_logvar"] + (1 - v) * R["post_logvar"]
+        else:
+            raise ValueError(var_type)
         for i in reversed(range(len(R["S"]))):
             x0, _, ii = self.predict_x0_eps(model, x, i, R, eps_scale, clip_x0, amp_dtype, chunk)
             mean = _ex(R["coef1"], ii, x) * x0 + _ex(R["coef2"], ii, x) * x
